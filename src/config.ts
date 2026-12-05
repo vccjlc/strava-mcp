@@ -38,38 +38,48 @@ async function loadConfigFile(): Promise<StravaConfig> {
 }
 
 /**
- * Saves config to the JSON file
+ * Saves config to the JSON file (atomic: write temp file, then rename).
+ * Atomicity matters because tools/block_adjuster.py reads/writes the same
+ * file on a schedule; a torn read of a half-written file would lose tokens.
  */
 export async function saveConfig(config: StravaConfig): Promise<void> {
     await ensureConfigDir();
-    
+
     // Merge with existing config
     const existing = await loadConfigFile();
     const merged = { ...existing, ...config };
-    
-    await fs.writeFile(CONFIG_FILE, JSON.stringify(merged, null, 2), 'utf-8');
+
+    const tmpFile = CONFIG_FILE + '.tmp';
+    await fs.writeFile(tmpFile, JSON.stringify(merged, null, 2), 'utf-8');
+    await fs.rename(tmpFile, CONFIG_FILE);
 }
 
 /**
  * Loads Strava configuration from multiple sources.
- * Priority (highest to lowest):
- * 1. Environment variables
- * 2. ~/.config/strava-mcp/config.json
- * 3. Local .env file (handled by dotenv in server.ts)
+ *
+ * Client credentials: environment variables take priority over the file
+ * (they are static and supplied via .mcp.json).
+ *
+ * Tokens: the FILE takes priority over environment variables. The config
+ * file is the single shared token store, also refreshed by
+ * tools/block_adjuster.py. Strava ROTATES refresh tokens (each refresh
+ * invalidates the previous refresh token), so any token cached in
+ * process.env or OS-level env vars goes stale within hours and causes
+ * unrecoverable 401s. Env tokens are only a fallback when the file has none.
  */
 export async function loadConfig(): Promise<StravaConfig> {
     // Load from config file first
     const fileConfig = await loadConfigFile();
-    
-    // Environment variables take priority
+
     const config: StravaConfig = {
         clientId: process.env.STRAVA_CLIENT_ID || fileConfig.clientId,
         clientSecret: process.env.STRAVA_CLIENT_SECRET || fileConfig.clientSecret,
-        accessToken: process.env.STRAVA_ACCESS_TOKEN || fileConfig.accessToken,
-        refreshToken: process.env.STRAVA_REFRESH_TOKEN || fileConfig.refreshToken,
+        // File wins for tokens - see docstring above.
+        accessToken: fileConfig.accessToken || process.env.STRAVA_ACCESS_TOKEN,
+        refreshToken: fileConfig.refreshToken || process.env.STRAVA_REFRESH_TOKEN,
         expiresAt: fileConfig.expiresAt,
     };
-    
+
     return config;
 }
 

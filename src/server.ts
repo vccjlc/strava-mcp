@@ -258,12 +258,17 @@ async function startServer() {
   try {
         console.error(`Starting ${SERVER_NAME} v${serverVersion}...`);
         
-        // Load config from ~/.config/strava-mcp/ and merge with env vars
+        // Load config from ~/.config/strava-mcp/ and merge with env vars.
+        // Tokens from the config file OVERWRITE any inherited env tokens:
+        // the file is the single shared token store (also refreshed by
+        // tools/block_adjuster.py, which rotates the refresh token). Stale
+        // tokens inherited from OS env vars previously caused recurring
+        // unrecoverable 401s on every new server process.
         const config = await loadConfig();
-        if (config.accessToken && !process.env.STRAVA_ACCESS_TOKEN) {
+        if (config.accessToken) {
             process.env.STRAVA_ACCESS_TOKEN = config.accessToken;
         }
-        if (config.refreshToken && !process.env.STRAVA_REFRESH_TOKEN) {
+        if (config.refreshToken) {
             process.env.STRAVA_REFRESH_TOKEN = config.refreshToken;
         }
         if (config.clientId && !process.env.STRAVA_CLIENT_ID) {

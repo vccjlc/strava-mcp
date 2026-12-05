@@ -334,9 +334,26 @@ import { loadConfig, updateTokens } from './config.js';
  * @returns The new access token
  */
 async function refreshAccessToken(): Promise<string> {
-    // Load config from all sources (env vars, config file, .env)
+    // Load config - file tokens take priority (single shared token store,
+    // also refreshed by tools/block_adjuster.py).
     const config = await loadConfig();
-    
+
+    // If another consumer (block_adjuster.py) already refreshed and the file
+    // holds a different, still-valid access token, adopt it instead of
+    // refreshing again. Strava rotates refresh tokens on every refresh, so
+    // avoiding unnecessary refresh calls minimizes rotation races.
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (config.accessToken &&
+        config.accessToken !== process.env.STRAVA_ACCESS_TOKEN &&
+        config.expiresAt && config.expiresAt > nowSec + 300) {
+        console.error('♻️ Adopting fresher token from config file (refreshed by another consumer).');
+        process.env.STRAVA_ACCESS_TOKEN = config.accessToken;
+        if (config.refreshToken) {
+            process.env.STRAVA_REFRESH_TOKEN = config.refreshToken;
+        }
+        return config.accessToken;
+    }
+
     const refreshToken = config.refreshToken;
     const clientId = config.clientId;
     const clientSecret = config.clientSecret;
