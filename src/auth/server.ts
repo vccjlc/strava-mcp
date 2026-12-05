@@ -139,13 +139,14 @@ export function startAuthServer(): Promise<AuthResult> {
                             grant_type: 'authorization_code',
                         });
                         
-                        const { access_token, refresh_token, expires_at, athlete } = tokenResponse.data;
-                        
-                        // Save tokens
+                        const { access_token, refresh_token, expires_at, athlete, scope: granted_scope } = tokenResponse.data;
+
+                        // Save tokens and granted scope
                         await saveConfig({
                             accessToken: access_token,
                             refreshToken: refresh_token,
                             expiresAt: expires_at,
+                            ...(granted_scope ? { scope: granted_scope } : {}),
                         });
                         
                         // Update process.env for immediate use
@@ -214,14 +215,8 @@ export function startAuthServer(): Promise<AuthResult> {
  * Builds the Strava OAuth authorization URL
  */
 function buildAuthUrl(clientId: string): string {
-    const params = new URLSearchParams({
-        client_id: clientId,
-        response_type: 'code',
-        redirect_uri: REDIRECT_URI,
-        approval_prompt: 'force',
-        scope: REQUIRED_SCOPES,
-    });
-    return `https://www.strava.com/oauth/authorize?${params.toString()}`;
+    // Strava requires unencoded colons/commas in scope - URLSearchParams encodes them and Strava silently falls back to "read"
+    return `https://www.strava.com/oauth/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&approval_prompt=force&scope=${REQUIRED_SCOPES}`;
 }
 
 /**
